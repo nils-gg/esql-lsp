@@ -30,6 +30,7 @@ import { EsqlDiagnosticsSettings } from './settings';
 import { didYouMean } from './suggest';
 import {
   DiagnosticCode,
+  deprecatedTokenColumn,
   hintScopes,
   readCandidateNames,
   routineCandidateNames,
@@ -92,17 +93,17 @@ export function buildCodeActions(
 
     switch (code) {
       case 'deprecated-parser':
-        // The range IS the `XMLNS` word (the check put it there); replacing
-        // it in place cannot touch a name that merely contains XMLNS.
-        push(out, 'Use \'XMLNSC\' instead of \'XMLNS\'', single(d.range, 'XMLNSC'), d);
+      case 'deprecated-type': {
+        // The client can echo an old diagnostic after the document has changed.
+        const { start, end } = d.range;
+        const isParser = code === 'deprecated-parser';
+        const before = isParser ? 'XMLNS' : 'LOGICAL';
+        const after = isParser ? 'XMLNSC' : 'BOOLEAN';
+        const col = deprecatedTokenColumn(lines[start.line] ?? '', code);
+        if (col < 0 || start.line !== end.line || start.character !== col || end.character !== col + before.length) break;
+        push(out, `Use '${after}' instead of '${before}'`, single(d.range, after), d);
         break;
-      case 'deprecated-type':
-        // Same shape: the range is the exact `LOGICAL` datatype slot. The
-        // PLAN fix list omitted this code, but it is the identical
-        // message-implies-edit class as `deprecated-parser` ("Use 'BOOLEAN'")
-        // and omitting it would leave one replace-a-word code unexplained.
-        push(out, 'Use \'BOOLEAN\' instead of \'LOGICAL\'', single(d.range, 'BOOLEAN'), d);
-        break;
+      }
       case 'missing-end-module': {
         // Anchor after the last non-blank line, indented like the module
         // header the diagnostic sits on (`END MODULE;` matches its CREATE).

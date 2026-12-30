@@ -2538,6 +2538,33 @@ const CA_SRC = [
   '',
 ].join('\n');
 
+test('stale deprecation quick fixes do not overwrite an edited document', async () => {
+  const uri = 'file:///tmp/esql-e2e/StaleDeprecations.esql';
+  const client = new LspClient();
+  try {
+    await client.request('initialize', { processId: process.pid, rootUri: null, capabilities: {} });
+    client.notify('initialized', {});
+    client.notify('textDocument/didOpen', {
+      textDocument: { uri, languageId: 'esql', version: 1, text: CA_SRC },
+    });
+    const published = await client.waitFor('textDocument/publishDiagnostics', (p) => p.uri === uri);
+    const stale = published.diagnostics.filter((d: any) => d.code === 'deprecated-type' || d.code === 'deprecated-parser');
+    assert.equal(stale.length, 2);
+    const fixed = CA_SRC.replace('LOGICAL', 'INTEGER').replace('XMLNS.', 'XMLNSC.');
+    client.notify('textDocument/didChange', {
+      textDocument: { uri, version: 2 }, contentChanges: [{ text: fixed }],
+    });
+    for (const d of stale) {
+      const reply = await client.request('textDocument/codeAction', {
+        textDocument: { uri }, range: d.range, context: { diagnostics: [d] },
+      });
+      assert.deepEqual(reply.result, [], `obsolete ${d.code} must not edit the current text`);
+    }
+  } finally {
+    await client.close();
+  }
+});
+
 /** The server's answer for one codeAction request, condensed the same way
  * the rename tests condense WorkspaceEdits. */
 function caShape(r: any): Array<Record<string, any>> {

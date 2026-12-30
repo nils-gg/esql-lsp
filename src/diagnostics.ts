@@ -677,14 +677,22 @@ function forBoundNames(lines: string[]): string[] {
 }
 const READ_TOKEN_RE = /[A-Za-z_]\w*|[(){}\[\]]/g;
 
+/** Column of the flagged word on a masked line, also used to validate quick fixes. */
+export function deprecatedTokenColumn(line: string, code: 'deprecated-parser' | 'deprecated-type'): number {
+  if (code === 'deprecated-parser') return XMLNS_RE.exec(line)?.index ?? -1;
+  const m = DECLARE_LOGICAL_RE.exec(line);
+  // A name may also be spelled logical; the datatype is the final match.
+  return m ? m.index + m[0].toUpperCase().lastIndexOf('LOGICAL') : -1;
+}
+
 /** 5. Deprecated XMLNS parser, one finding per line. */
 function checkDeprecatedParsers(lines: string[], out: Diagnostic[]): void {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const m = XMLNS_RE.exec(line);
-    if (!m) continue;
+    const col = deprecatedTokenColumn(line, 'deprecated-parser');
+    if (col < 0) continue;
     out.push(diag(
-      lineRange(i, line, m.index, m.index + 'XMLNS'.length),
+      lineRange(i, line, col, col + 'XMLNS'.length),
       "Parser 'XMLNS' is deprecated. Use 'XMLNSC' in ACE 12.",
       DiagnosticSeverity.Warning,
       'deprecated-parser'
@@ -703,11 +711,8 @@ function checkDeprecatedParsers(lines: string[], out: Diagnostic[]): void {
 function checkDeprecatedTypes(lines: string[], out: Diagnostic[]): void {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const m = DECLARE_LOGICAL_RE.exec(line);
-    if (!m) continue;
-    // The slot match can also hold a NAME spelled `logical`; the datatype
-    // is the LAST LOGICAL inside the match.
-    const col = m.index + m[0].toUpperCase().lastIndexOf('LOGICAL');
+    const col = deprecatedTokenColumn(line, 'deprecated-type');
+    if (col < 0) continue;
     out.push(diag(
       lineRange(i, line, col, col + 'LOGICAL'.length),
       "Data type 'LOGICAL' is legacy ESQL and deprecated. Use 'BOOLEAN' in ACE 12.",
